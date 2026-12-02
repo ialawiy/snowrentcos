@@ -1,3 +1,5 @@
+
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -159,6 +161,46 @@
         .grid-image-wrapper img { width: 100%; height: 100%; object-fit: cover; }
         .grid-image-wrapper iframe { width: 100%; height: 150%; position: absolute; top: -54px; border: none; display: block; }
         
+
+	.ig-load-overlay {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background: rgba(74, 90, 110, 0.15);
+    backdrop-filter: blur(1px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.2s ease;
+    z-index: 2;
+}
+
+.ig-load-overlay span {
+    font-family: 'Fredoka', sans-serif;
+    font-weight: 700;
+    font-size: 13px;
+    background-color: rgba(255, 255, 255, 0.95);
+    color: #4d7ea8;
+    padding: 8px 14px;
+    border-radius: 20px;
+    border: 2px dashed #adcce9;
+    box-shadow: 0 4px 0px rgba(173, 204, 233, 0.4);
+    transform: rotate(-1deg);
+    transition: transform 0.2s ease;
+}
+
+.grid-image-wrapper:hover .ig-load-overlay {
+    background: rgba(74, 90, 110, 0.25);
+}
+
+.grid-image-wrapper:hover .ig-load-overlay span {
+    transform: scale(1.05) rotate(1deg);
+    color: #5b9bd5;
+    border-color: #5b9bd5;
+}
+
         /* Typography updates for card content */
         .grid-title { 
             font-family: 'Fredoka', sans-serif;
@@ -284,9 +326,9 @@
         const WHATSAPP_NUMBER = '62895363837524'; 
 
         const TABLE_VISIBLE_COLUMNS = {
-            'Resi JNT': ['Nama', 'Resi', 'Kostum','Kelengkapan','Kekurangan'],
-            'Resi Paxel': ['Nama', 'Resi', 'Kostum','Kelengkapan','Kekurangan'],
-            'COD': ['Nama', 'Kostum','Kelengkapan','Kekurangan']
+            'Resi JNT': ['Nama', 'Resi', 'Kostum','Tanggal','Kelengkapan','Kekurangan'],
+            'Resi Paxel': ['Nama', 'Resi','Kostum','Tanggal','Kelengkapan','Kekurangan'],
+            'COD': ['Nama', 'Kostum','Tanggal','Kelengkapan','Kekurangan']
         };
 
         // UI State tracker storage
@@ -303,11 +345,30 @@
         }
 
         // Extracts embed code extensions from Instagram links
-        function extractInstagramShortcode(url) {
-            if (!url) return null;
-            const match = String(url).match(/\/(p|reel|tv)\/([A-Za-z0-9_-]+)/);
-            return match ? match[2] : null;
+        // 1. GLOBAL STATE FOR SINGLE EMBED MANAGEMENT
+let currentlyEmbeddedShortcode = null;
+let currentActiveCardImageWrapper = null;
+
+// Extracts embed code extensions or caption details from Instagram content strings
+function extractInstagramShortcode(url) {
+    if (!url) return null;
+    const cleanUrl = String(url).split('?')[0];
+    const match = cleanUrl.match(/\/(p|reel|tv)\/([A-Za-z0-9_-]+)/);
+    return match ? match[2] : null;
+}
+
+// Creative parsing logic to pull text descriptions out of raw meta/html string structures
+function parseInstagramCaption(urlStr) {
+    if (!urlStr || !urlStr.includes('&quot;')) return null;
+    try {
+        const parts = urlStr.split('&quot;');
+        if (parts.length > 1) {
+            // Cleans up trailing quotation content or HTML entities
+            return parts[1].split('&quot;')[0].replace(/\\n/g, '<br>').trim();
         }
+    } catch(e) { console.error("Caption parsing failed", e); }
+    return null;
+}
 
         // Opens booking popup window and checks timeline relative to 2026
         function openBookingModal(costumeName, dateString) {
@@ -453,11 +514,16 @@
             const findKey = terms => prototypeKeys.find(k => terms.some(t => k.toUpperCase().includes(t)));
             
             const titleKey = findKey(['DAFTAR']) || prototypeKeys[0];
+
+
+
             const imageKey = findKey(['LINK', 'IG']), priceKey = findKey(['HARGA']), categoryKey = findKey(['CATEGORY', 'ANIME']);
-            const dateKeys = prototypeKeys.filter(k => {
-                const u = k.toUpperCase();
-                return u.includes('MEI') || u.includes('JUNI') || (/\d+/.test(k) && !u.includes('NO') && k !== titleKey && k !== priceKey);
-            }).slice(0, 5);
+      // Automatically find columns that represent dates (e.g., starting with a number)
+const dateKeys = prototypeKeys.filter(k => {
+    const trimmed = k.trim();
+    // Matches headers starting with digits followed by a space (e.g., "13 Jun")
+    return /^\d+\s/.test(trimmed);
+}).slice(0, 5);
 
             const categorizedMap = {};
             filteredData.forEach(row => {
@@ -487,15 +553,63 @@
                     card.style.backgroundColor = generateFaintCategoryColor(cat === 'Uncategorized' ? '' : cat);
 
                     const imgWrapper = document.createElement('div');
-                    imgWrapper.className = 'grid-image-wrapper';
-                    const rawUrl = imageKey ? String(row[imageKey]).trim() : '', igShortcode = extractInstagramShortcode(rawUrl);
+imgWrapper.className = 'grid-image-wrapper';
+const rawUrl = imageKey ? String(row[imageKey]).trim() : '', igShortcode = extractInstagramShortcode(rawUrl);
+if (igShortcode) {
+    const rawIgTile = `https://www.instagram.com/p/${igShortcode}/media/?size=m`;
+    const thumbnailUrl = `https://images.weserv.nl/?url=${encodeURIComponent(rawIgTile)}`;
+    
+    // Function to build/restore the lightweight image placeholder layout
+    const renderLightweightPreview = (targetWrapper) => {
+        targetWrapper.innerHTML = '';
+        const img = document.createElement('img');
+        img.src = thumbnailUrl;
+        img.alt = titleValue;
+        img.loading = "lazy";
+        img.onerror = function() {
+            this.src = 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 24 24" fill="none" stroke="%23cbd5e0" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>';
+            this.style.opacity = "0.4";
+        };
+        targetWrapper.appendChild(img);
 
-                    if (igShortcode) {
-                        const iframe = document.createElement('iframe');
-                        iframe.src = `https://www.instagram.com/p/${igShortcode}/embed`;
-                        iframe.setAttribute('scrolling', 'no'); iframe.setAttribute('allowtransparency', 'true');
-                        imgWrapper.appendChild(iframe);
-                    } else if (rawUrl.startsWith('http')) {
+        const overlay = document.createElement('div');
+        overlay.className = 'ig-load-overlay';
+        overlay.innerHTML = '<span>▶ Tap to View Post</span>';
+        
+        overlay.onclick = (e) => {
+            e.stopPropagation();
+            
+            // 1. Clean up and restore previous active embed back to lightweight image
+            if (currentlyEmbeddedShortcode && currentActiveCardImageWrapper) {
+                const prevWrapper = currentActiveCardImageWrapper.wrapper;
+                const prevShortcode = currentlyEmbeddedShortcode;
+                currentActiveCardImageWrapper.restoreFunc(prevWrapper);
+            }
+
+            // 2. Set current as the single active iframe embed
+            currentlyEmbeddedShortcode = igShortcode;
+            currentActiveCardImageWrapper = { wrapper: targetWrapper, restoreFunc: renderLightweightPreview };
+
+            // 3. Render native interactive embed carousel
+            const iframe = document.createElement('iframe');
+            iframe.src = `https://www.instagram.com/p/${igShortcode}/embed/captioned/`;
+            iframe.setAttribute('scrolling', 'yes');
+            iframe.setAttribute('allowtransparency', 'true');
+            iframe.style.position = 'absolute';
+            iframe.style.top = '-54px';
+            iframe.style.height = '400px';
+            
+            targetWrapper.innerHTML = ''; 
+            targetWrapper.appendChild(iframe);
+        };
+        targetWrapper.appendChild(overlay);
+    };
+
+    // Initialize in lightweight mode
+    renderLightweightPreview(imgWrapper);
+    card.appendChild(imgWrapper);
+
+} else if (rawUrl.startsWith('http')) {
                         const img = document.createElement('img'); img.src = rawUrl; img.alt = titleValue;
                         imgWrapper.appendChild(img);
                     } else {
@@ -507,7 +621,33 @@
 
                     const titleDiv = document.createElement('div'); titleDiv.className = 'grid-title'; titleDiv.textContent = titleValue; card.appendChild(titleDiv);
 
-                    const priceValue = priceKey ? row[priceKey] : '';
+const captionText = parseInstagramCaption(rawUrl);
+if (captionText) {
+    const descContainer = document.createElement('div');
+    descContainer.style.margin = ' -5px 0 12px 0';
+    descContainer.style.textAlign = 'left';
+    
+    const toggleLink = document.createElement('span');
+    toggleLink.textContent = '📖 Read Details';
+    toggleLink.style.cssText = 'font-size: 12px; color: #5b9bd5; cursor: pointer; font-weight: 700; text-decoration: underline;';
+    
+    const contentText = document.createElement('div');
+    contentText.innerHTML = captionText;
+    contentText.style.cssText = 'display: none; font-size: 12px; background: #fff; padding: 10px; border-radius: 12px; border: 2px dashed #e1ecf7; margin-top: 6px; line-height: 1.4; max-height: 120px; overflow-y: auto; color: #52667d;';
+    
+    toggleLink.onclick = (e) => {
+        e.stopPropagation();
+        const isHidden = contentText.style.display === 'none';
+        contentText.style.display = isHidden ? 'block' : 'none';
+        toggleLink.textContent = isHidden ? '❌ Close Details' : '📖 Read Details';
+    };
+    
+    descContainer.appendChild(toggleLink);
+    descContainer.appendChild(contentText);
+    card.appendChild(descContainer);
+}                    
+
+const priceValue = priceKey ? row[priceKey] : '';
                     if (priceValue !== undefined && String(priceValue).trim() !== '') {
                         const pc = document.createElement('div'); pc.className = 'price-circle'; pc.textContent = String(priceValue).trim(); card.appendChild(pc);
                     }
@@ -516,26 +656,36 @@
                     const calendarRow = document.createElement('div'); calendarRow.className = 'calendar-row';
 
                     dateKeys.forEach(dateHeader => {
-                        const square = document.createElement('div'); square.className = 'calendar-square';
-                        const matchDigits = dateHeader.match(/\d+/), dayNum = matchDigits ? matchDigits[0] : dateHeader.substring(0, 2);
-                        let shortMonth = 'Day', uH = dateHeader.toUpperCase();
-                        
-                        if (uH.includes('MEI') || uH.includes('MAY')) shortMonth = 'Mei';
-                        else if (uH.includes('JUN')) shortMonth = 'Jun';
-                        else if (uH.includes('JUL')) shortMonth = 'Jul';
-                        else if (uH.includes('AGU') || uH.includes('AUG')) shortMonth = 'Agu';
-                        
-                        square.innerHTML = `<span>${dayNum}</span><span class="calendar-month">${shortMonth}</span>`;
-                        const bookingValue = row[dateHeader], isOccupied = bookingValue && String(bookingValue).trim() !== '';
+    const square = document.createElement('div'); 
+    square.className = 'calendar-square';
+    
+    // Split by the first whitespace character
+    const parts = dateHeader.trim().split(/\s+/);
+    const dayNum = parts[0] || '??';
+    
+    // Take the next part, grab the first 3 letters, and capitalize the first letter
+    let shortMonth = 'Day';
+    if (parts[1]) {
+        const rawMonth = parts[1].replace(/[^a-zA-Z]/g, ''); // Clear any stray symbols
+        if (rawMonth) {
+            shortMonth = rawMonth.substring(0, 3);
+            shortMonth = shortMonth.charAt(0).toUpperCase() + shortMonth.slice(1).toLowerCase();
+        }
+    }
+    
+    square.innerHTML = `<span>${dayNum}</span><span class="calendar-month">${shortMonth}</span>`;
+    const bookingValue = row[dateHeader], isOccupied = bookingValue && String(bookingValue).trim() !== '';
 
-                        if (isOccupied) {
-                            square.classList.add('occupied'); square.title = `${dateHeader}\nStatus: Booked (${String(bookingValue).trim()})`;
-                        } else {
-                            square.classList.add('available'); square.title = `${dateHeader}\nStatus: Available (Click to rent)`;
-                            square.onclick = (e) => { e.stopPropagation(); openBookingModal(titleValue, dateHeader); };
-                        }
-                        calendarRow.appendChild(square);
-                    });
+    if (isOccupied) {
+        square.classList.add('occupied'); 
+        square.title = `${dateHeader}\nStatus: Booked (${String(bookingValue).trim()})`;
+    } else {
+        square.classList.add('available'); 
+        square.title = `${dateHeader}\nStatus: Available (Click to rent)`;
+        square.onclick = (e) => { e.stopPropagation(); openBookingModal(titleValue, dateHeader); };
+    }
+    calendarRow.appendChild(square);
+});
                     
                     const customSquare = document.createElement('div');
                     customSquare.className = 'calendar-square available'; customSquare.innerHTML = '<span>+</span><span class="calendar-month">Cust</span>';
